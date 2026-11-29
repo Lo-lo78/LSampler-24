@@ -6,9 +6,12 @@
 #include "RackGui.h"
 #include "ParameterSearchKey.h"
 #include "FXPanel.h"
+#include "ShortcutEditorPanel.h"
+#include "ParameterKeyboardTheme.h"
 #include <array>
 #include <functional>
 #include <vector>
+#include <utility>
 
 class LSamplerSlotCell final : public juce::Component
 {
@@ -62,24 +65,8 @@ public:
 
     bool keyPressed(const juce::KeyPress& key) override
     {
-        const auto mods = key.getModifiers();
-        const auto code = key.getKeyCode();
-        const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
-        const bool dedicated = (mods.isCtrlDown() && mods.isShiftDown() && !mods.isAltDown()
-                            && !mods.isCommandDown() && juce::CharacterFunctions::toLowerCase(juce::juce_wchar(code)) == 'a')
-                            || (mods.isAltDown() && mods.isShiftDown() && !mods.isCtrlDown()
-                                && !mods.isCommandDown()
-                                && (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey))
-                            || (mods.isAltDown() && mods.isShiftDown() && !mods.isCtrlDown()
-                                && !mods.isCommandDown()
-                                && (juce::CharacterFunctions::toLowerCase(juce::juce_wchar(code)) == 'a'
-                                    || ch == 'a'))
-                            || code==juce::KeyPress::F6Key || (mods.isAltDown() && (ch=='e' || ch=='k' || ch=='u' || ch=='f')) || (mods.isCtrlDown() && !mods.isAltDown()
-                                && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey
-                                    || code == juce::KeyPress::upKey || code == juce::KeyPress::downKey))
-                            || (mods.isAltDown() && !mods.isCtrlDown() && ch == 'l');
-        if ((dedicated || parameterSearchCharacter(key) != 0) && shortcut && shortcut(key, this))
-            return true;
+        if (shortcut && shortcut(key, this)) return true;
+        if (key.getKeyCode() == juce::KeyPress::spaceKey) return false;
         return juce::ComboBox::keyPressed(key);
     }
 
@@ -89,12 +76,14 @@ public:
         setDescription({});
     }
 
+    juce::String shortcutHint;
+    bool keyboardTheme = false;
     void setBankMacroContext(bool bank) { bankMacroContext = bank; }
 
     void setEntryAccessibility()
     {
-        setTitle(bankMacroContext ? "Bank Macro Grid" : "Grid");
-        setDescription({});
+        setTitle(juce::String(bankMacroContext ? "Bank Macro Grid" : "Grid") + (keyboardTheme ? ", Keyboard" : ""));
+        setDescription(shortcutHint);
     }
 
     void focusGained(FocusChangeType cause) override
@@ -130,24 +119,12 @@ public:
 
     bool keyPressed(const juce::KeyPress& key) override
     {
-        const auto mods = key.getModifiers();
-        const auto code = key.getKeyCode();
-        const auto ch = juce::CharacterFunctions::toLowerCase(key.getTextCharacter());
-        const bool dedicated = (mods.isCtrlDown() && mods.isShiftDown() && !mods.isAltDown()
-                            && !mods.isCommandDown() && juce::CharacterFunctions::toLowerCase(juce::juce_wchar(code)) == 'a')
-                            || (mods.isAltDown() && mods.isShiftDown() && !mods.isCtrlDown()
-                                && !mods.isCommandDown()
-                                && (juce::CharacterFunctions::toLowerCase(juce::juce_wchar(code)) == 'a'
-                                    || ch == 'a'))
-                            || code==juce::KeyPress::F6Key || (mods.isAltDown() && (ch=='e' || ch=='k' || ch=='u' || ch=='f')) || (mods.isCtrlDown() && !mods.isAltDown()
-                                && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey
-                                    || code == juce::KeyPress::upKey || code == juce::KeyPress::downKey))
-                            || (mods.isAltDown() && !mods.isCtrlDown() && ch == 'l');
-        if (dedicated && shortcut && shortcut(key, this))
-            return true;
+        if (shortcut && shortcut(key, this)) return true;
+        if (key.getKeyCode() == juce::KeyPress::spaceKey) return false;
         return juce::Slider::keyPressed(key);
     }
 
+    juce::String shortcutHint;
     void setParameterAccessibilityName(const juce::String& newName)
     {
         parameterName = newName;
@@ -168,7 +145,7 @@ public:
         const auto entryName = "Value. " + compactName;
         setTitle(entryName);
         setName(entryName);
-        setDescription("Alt+V");
+        setDescription(shortcutHint);
     }
 
     void focusGained(FocusChangeType cause) override
@@ -567,6 +544,20 @@ private:
     bool isActionButton(const juce::Component* component) const;
     int slotCellIndex(const juce::Component* component) const;
 
+    bool handleOriginalKey(const juce::KeyPress&, juce::Component*);
+    void openShortcutEditor();
+    void closeShortcutEditor();
+    void updateShortcutHints();
+    void loadKeyboardThemes();
+    void saveKeyboardThemes();
+    int themeIndex() const { return bankMacroOpen ? 1 : globalOpen ? 2 : 0; }
+    void syncKeyboardTheme() { parameterSelector.keyboardTheme = keyboardThemes[size_t(themeIndex())]; }
+    std::array<bool,4> keyboardThemes {};
+    lsampler::shortcuts::Settings shortcutSettings;
+    lsampler::shortcuts::EditorPanel shortcutEditor;
+    juce::TextButton editShortcutsButton { "Edit Shortcuts" };
+    juce::Component::SafePointer<juce::Component> shortcutReturnFocus;
+    std::vector<std::pair<juce::Component::SafePointer<juce::Component>,bool>> shortcutDisabledControls;
     LSampler24AudioProcessor& processor;
     std::array<LSamplerSlotCell, LSampler24AudioProcessor::slotCount> slotCells;
     juce::TextButton loadSample { "Load Sample" };

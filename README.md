@@ -1,3 +1,14 @@
+# LSampler-24 — Versione 0.99.31
+
+**Release date: 29 November 2026 · Windows x64 VST3 · REAPER / OSARA / NVDA**
+
+- Ctrl+Alt+K: tema Standard / Keyboard, memorizzato separatamente per Slot, Bank Macro, Global e Master FX.
+- 36 parametri per blocco (1–0, Q–P, A–L, Z–M); frecce Su/Giù valore, Sinistra/Destra Step, Page Up/Down modifica ampia, Home/End massimo/minimo, Alt+Su/Giù blocco, Backspace reset.
+- Edit Shortcuts via Tab, senza acceleratore dedicato: 52 assegnazioni della finestra principale e Master FX, cambio, disattivazione, ricerca Alt+S, conflitti, ripristino, OK/Cancel. Alt+V mantiene le due funzioni contestuali. Le finestre specializzate conservano i comandi locali.
+- Preferenze locali, indipendenti dai preset. Alt+K resta Bank Macro come default. Guide e About aggiornati; i tasti documentati sono quelli di fabbrica.
+
+## Cronologia precedente: 0.99.30
+
 # LSampler-24 — Versione 0.99.30
 
 **Release date: 24 November 2026 · Windows x64 VST3 · REAPER / OSARA / NVDA**

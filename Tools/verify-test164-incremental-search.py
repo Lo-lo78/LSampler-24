@@ -21,7 +21,7 @@ assert 'const bool backwards = direction < 0;' in core
 assert key.index("if (code >= '0' && code <= '9')") < key.index('const auto typed = key.getTextCharacter();')
 assert key.index('F1Key') < key.index("if (code >= '0' && code <= '9')")
 assert 'mods.isCtrlDown() || mods.isAltDown() || mods.isCommandDown()' in key
-assert 'parameterSearchCharacter(key) != 0' in header, 'Native ComboBox must forward typing'
+assert 'if (shortcut && shortcut(key, this)) return true;' in header, 'Native ComboBox must forward typing and reassigned shortcuts'
 assert 'mainParameterSearch.next(' in editor
 assert 'bankMacroParameterSearch.next(' in editor
 assert 'sampleSetParameterSearch.next(' in editor
@@ -31,12 +31,12 @@ assert 'displayedGridParameterName(lsampler::grid[size_t(next)])' in editor
 assert 'std::wstring(bankEntryName(bankMacroEntries[size_t(cursor)]).toWideCharPointer())' in editor
 assert 'parameterSearch.reset();' in slice_cpp and 'parameterSearch.reset();' in fx
 assert 'mainParameterSearch.reset();' in editor and 'bankMacroParameterSearch.reset();' in editor
-assert 'constexpr auto lsamplerVersion = "0.99.30";' in editor
+assert 'constexpr auto lsamplerVersion = "0.99.31";' in editor
 assert 'LReaParams-style search' in help_html
-assert 'project(LSampler24 VERSION 0.99.30 LANGUAGES C CXX)' in (root/'CMakeLists.txt').read_text()
-assert 'LSampler-24.0.99.30.vst3.zip' in workflow
-assert 'name: LSampler-24.0.99.30.vst3' in workflow
-assert 'BUILD_0.99.30.txt' in workflow
+assert 'project(LSampler24 VERSION 0.99.31 LANGUAGES C CXX)' in (root/'CMakeLists.txt').read_text()
+assert 'LSampler-24.0.99.31.vst3.zip' in workflow
+assert 'name: LSampler-24.0.99.31.vst3' in workflow
+assert 'BUILD_0.99.31.txt' in workflow
 assert 'python Tools/verify-test164-incremental-search.py' in workflow
 assert 'python Tools/verify-test163-midi-routing.py' in workflow
 assert 'FILTER_TEST62_REPORT.txt' in workflow

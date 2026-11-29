@@ -2,6 +2,8 @@
 #include "PluginProcessor.h"
 #include "ScreenReaderAnnouncer.h"
 #include "ParameterSearchKey.h"
+#include "ParameterKeyboardTheme.h"
+#include "ShortcutPreferences.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
@@ -14,6 +16,7 @@
 class LSamplerFXPanel final : public juce::Component {
 public:
     struct Grid final : juce::ComboBox {
+        juce::String shortcutHint;
         std::function<bool(const juce::KeyPress&)> onKey;
         bool keyPressed(const juce::KeyPress& k) override {
             if (onKey && onKey(k)) return true;
@@ -21,9 +24,10 @@ public:
                 return false; // DAW Space when Alt+P slot audition is off
             return juce::ComboBox::keyPressed(k);
         }
+        bool keyboardTheme = false;
         void focusGained(FocusChangeType cause) override {
-            setTitle("FX Grid");
-            setDescription({});
+            setTitle(keyboardTheme ? "FX Grid, Keyboard" : "FX Grid");
+            setDescription(shortcutHint);
             juce::ComboBox::focusGained(cause);
             juce::Timer::callAfterDelay(1, [safe=juce::Component::SafePointer<Grid>(this)] {
                 if (safe != nullptr && safe->hasKeyboardFocus(true))
@@ -35,6 +39,7 @@ public:
         }
     };
     struct Value final : juce::Slider {
+        juce::String shortcutHint;
         std::function<bool(const juce::KeyPress&)> onKey;
         bool keyPressed(const juce::KeyPress& k) override {
             if (onKey && onKey(k)) return true;
@@ -54,7 +59,7 @@ public:
             // Same one-time focus cue as the main sampler Value control.
             // Removed from the accessible description after 220 ms, so
             // subsequent changes are announced once by the native slider.
-            setDescription("Alt+V");
+            setDescription(shortcutHint);
         }
         void setParameterName(const juce::String& name) {
             parameterName = name;
@@ -125,10 +130,19 @@ public:
         closeButton.setWantsKeyboardFocus(true);
         closeButton.onClick=[this]{if(onClose)onClose();};
         addAndMakeVisible(closeButton);
+        editShortcuts.setWantsKeyboardFocus(true);
+        editShortcuts.onClick=[this]{if(onEditShortcuts)onEditShortcuts();};
+        addAndMakeVisible(editShortcuts);
         configureValue();
     }
 
     std::function<void()> onClose;
+    std::function<void()> onEditShortcuts;
+    std::function<bool(const juce::KeyPress&,juce::KeyPress&)> onTranslateShortcut;
+    std::function<void(bool)> onThemeChanged;
+    bool keyboardTheme = false;
+    void setShortcutHints(const juce::String& gridHint,const juce::String& valueHint) { grid.shortcutHint=gridHint; value.shortcutHint=valueHint; }
+
     // Preview uses the editor's *same* Alt+P / Space logic as the Slots page.
     // FX has no separate audition engine or mode state.
     std::function<void(juce::Component&)> onToggleSlotPreview;
@@ -142,6 +156,7 @@ public:
         for (const int i : displayOrder) refreshRow(i);
         grid.setSelectedItemIndex(displayPosition(cursor),juce::dontSendNotification);
         configureValue();
+        grid.keyboardTheme=keyboardTheme;
         setVisible(true);
         toFront(true);
         grid.grabKeyboardFocus(); // focus event supplies ONE native grid entry
@@ -154,9 +169,9 @@ public:
         g.setColour(juce::Colours::lightgrey);
         g.setFont(juce::Font(juce::FontOptions(14.f)));
         g.drawText("Grid  |  FX Master  •  Chorus  •  Dual Delay  •  Reverb",32,80,getWidth()-64,25,juce::Justification::centredLeft);
-        g.drawText("Alt+L: Grid    Alt+V: Value    Esc: Grid / Close    Tab: Grid / Value",32,380,getWidth()-64,28,juce::Justification::centredLeft);
-        g.drawText("Alt+arrows: edit/step   Alt+PgUp/PgDn: coarse   Alt+Home/End: limits",32,420,getWidth()-64,28,juce::Justification::centredLeft);
-        g.drawText("Alt+P: Slot preview on/off   Space: preview when enabled",32,457,getWidth()-64,24,juce::Justification::centredLeft);
+        g.drawText("Grid / Value / Edit Shortcuts    Esc: Grid / Close",32,380,getWidth()-64,28,juce::Justification::centredLeft);
+        g.drawText("Standard / Keyboard navigation",32,420,getWidth()-64,28,juce::Justification::centredLeft);
+        g.drawText("Space: preview when enabled",32,457,getWidth()-64,24,juce::Justification::centredLeft);
         g.setColour(juce::Colour(0xffe8b76b));
         g.drawRoundedRectangle(juce::Rectangle<float>(24,145,float(getWidth()-48),220),5,2);
         g.setFont(juce::Font(juce::FontOptions(19.f)));
@@ -167,6 +182,7 @@ public:
         grid.setBounds(42,213,w-84,45);
         value.setBounds(42,282,w-84,45);
         closeButton.setBounds(w-196,getHeight()-73,148,36);
+        editShortcuts.setBounds(42,335,172,32);
     }
     void refreshIfAutomated() {
         if (!hasKeyboardFocus(true))return;
@@ -176,7 +192,13 @@ public:
             refreshRow(cursor);
         }
     }
-    bool keyPressed(const juce::KeyPress& k) override { return handle(k,false); }
+    bool keyPressed(const juce::KeyPress& k) override {
+        if (editShortcuts.hasKeyboardFocus(true) && k.getKeyCode()==juce::KeyPress::tabKey)
+        { if (k.getModifiers().isShiftDown()) value.grabKeyboardFocus(); else grid.grabKeyboardFocus(); return true; }
+        if (editShortcuts.hasKeyboardFocus(true) && (k.getKeyCode()==juce::KeyPress::returnKey || k.getKeyCode()==juce::KeyPress::spaceKey))
+        { if(onEditShortcuts)onEditShortcuts(); return true; }
+        return handle(k,value.hasKeyboardFocus(true));
+    }
 private:
     static constexpr std::array<int,5> stepWidths {1,5,10,15,20};
     static constexpr int pageStep = 40;
@@ -184,6 +206,7 @@ private:
     Grid grid;
     Value value;
     juce::TextButton closeButton;
+    juce::TextButton editShortcuts {"Edit Shortcuts"};
     int cursor=0,stepWidthIndex=0;
     bool synchronising=false;
 
@@ -293,7 +316,35 @@ private:
         } else announceGrid(textFor(cursor));
     }
     lsampler::IncrementalParameterSearch parameterSearch;
-    bool handle(const juce::KeyPress& k,bool valueFocused) {
+    bool handle(const juce::KeyPress& input,bool valueFocused) {
+        juce::KeyPress k=input;
+        if(onTranslateShortcut && !onTranslateShortcut(input,k)) return true;
+        const auto chord=lsampler::shortcuts::fromKey(k);
+        if(chord==lsampler::shortcuts::Chord{'K',lsampler::shortcuts::ctrl | lsampler::shortcuts::alt}) {
+            keyboardTheme=!keyboardTheme; grid.keyboardTheme=keyboardTheme;
+            if(onThemeChanged)onThemeChanged(keyboardTheme);
+            parameterSearch.reset(); announceGrid(keyboardTheme?"Keyboard":"Standard"); return true;
+        }
+        if(keyboardTheme && !valueFocused && grid.hasKeyboardFocus(true)) {
+            using namespace lsampler::parameterKeyboard;
+            const int pos=displayPosition(cursor);
+            if(chord.mods==lsampler::shortcuts::alt && (chord.code==juce::KeyPress::upKey || chord.code==juce::KeyPress::downKey)) {
+                const int target=blockTarget(pos,chord.code==juce::KeyPress::upKey?-1:1,visibleCount);
+                if(target>=0)choosePosition(target);return true;
+            }
+            if(chord.mods==0) {
+                const int offset=keyOffset(chord.code);
+                if(offset>=0){const int target=keyTarget(pos,offset,visibleCount);if(target>=0)choosePosition(target);return true;}
+                if(chord.code==juce::KeyPress::upKey){changeValue(1,false,false);return true;}
+                if(chord.code==juce::KeyPress::downKey){changeValue(-1,false,false);return true;}
+                if(chord.code==juce::KeyPress::leftKey){changeStepWidth(-1);return true;}
+                if(chord.code==juce::KeyPress::rightKey){changeStepWidth(1);return true;}
+                if(chord.code==juce::KeyPress::pageUpKey){changeValue(1,true,false);return true;}
+                if(chord.code==juce::KeyPress::pageDownKey){changeValue(-1,true,false);return true;}
+                if(chord.code==juce::KeyPress::homeKey){setBoundary(true,false);return true;}
+                if(chord.code==juce::KeyPress::endKey){setBoundary(false,false);return true;}
+            }
+        }
         if (valueFocused || parameterSearchCharacter(k) == 0)
             parameterSearch.reset();
         const auto mods=k.getModifiers();
@@ -353,7 +404,7 @@ private:
             return true;
         }
         if(code==juce::KeyPress::tabKey) {
-            if(valueFocused)grid.grabKeyboardFocus(); else value.grabKeyboardFocus();
+            if(valueFocused) { if(mods.isShiftDown()) grid.grabKeyboardFocus(); else editShortcuts.grabKeyboardFocus(); } else { if(mods.isShiftDown()) editShortcuts.grabKeyboardFocus(); else value.grabKeyboardFocus(); }
             return true;
         }
         if(code==juce::KeyPress::returnKey) {

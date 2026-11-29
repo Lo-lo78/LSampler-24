@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(LSampler24 VERSION 0.99.30 LANGUAGES C CXX)
+project(LSampler24 VERSION 0.99.31 LANGUAGES C CXX)
 
 if(MSVC)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -132,6 +132,15 @@ if(LSAMPLER_BUILD_FILTER_TESTS)
         target_link_libraries(LSampler24SearchTests PRIVATE user32)
     endif()
     add_test(NAME incremental-search COMMAND LSampler24SearchTests)
+    add_executable(LSampler24KeyboardTests Tests/ParameterKeyboardThemeTests.cpp)
+    target_compile_features(LSampler24KeyboardTests PRIVATE cxx_std_20)
+    add_test(NAME keyboard-theme COMMAND LSampler24KeyboardTests)
+    add_executable(LSampler24ShortcutTests Tests/ShortcutSettingsTests.cpp)
+    target_compile_features(LSampler24ShortcutTests PRIVATE cxx_std_20)
+    target_compile_definitions(LSampler24ShortcutTests PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+    target_link_libraries(LSampler24ShortcutTests PRIVATE juce::juce_gui_basics)
+    add_test(NAME shortcut-settings COMMAND LSampler24ShortcutTests)
+
 
     # TEST169: compile and exercise the real native SWS path clipboard parser.
     juce_add_console_app(LSampler24ClipboardTests PRODUCT_NAME "LSampler Clipboard Path Tests")
