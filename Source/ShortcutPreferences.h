@@ -153,6 +153,17 @@ inline Chord fromKey (const K& key)
     if (!(code >= K::F1Key && code <= K::F12Key) && code >= 'a' && code <= 'z') code -= 'a' - 'A';
     return {code, mods};
 }
+// JUCE aliases Command to Ctrl on Windows/Linux. Compare the exact
+// chord instead of requiring Ctrl down and Command up simultaneously.
+inline bool isPageNavigationKey (const K& key) noexcept
+{
+    const auto chord = fromKey(key);
+    return chord == Chord{K::tabKey, ctrl} || chord == Chord{K::tabKey, ctrl | shift};
+}
+inline bool hasIndependentCommand (juce::ModifierKeys mods) noexcept
+{
+    return (mods.getRawFlags() & (command & ~ctrl)) != 0;
+}
 inline K toKey (Chord chord)
 {
     auto character = chord.code >= K::F1Key && chord.code <= K::F12Key ? 0

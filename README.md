@@ -7,6 +7,12 @@
 - Edit Shortcuts dopo FX: 75 General e 44 Slice; tastiera e MIDI indipendenti; pagine e apertura editor inizialmente non assegnate. Frecce destra/sinistra cambiano lista. Ctrl+Home/End in FX. Vedi RELEASE_TEST192.md.
 - Preferenze locali, indipendenti dai preset. Alt+K resta Bank Macro come default. Guide e About aggiornati; i tasti documentati sono quelli di fabbrica.
 
+## TEST193 — Ctrl+Tab / Ctrl+Shift+Tab
+
+- Corretto il riconoscimento del tasto Ctrl in JUCE su Windows/Linux: il cambio categoria confronta la combinazione esatta, senza escludere erroneamente il modificatore Command (alias di Ctrl su queste piattaforme).
+- La correzione vale per Slot Parameters, Bank Macro e Master FX, per entrambi i temi e per le assegnazioni personalizzate. Corretta anche la stessa condizione in Ctrl+Home/End di Master FX, Ctrl+S/Ctrl+Shift+S e Ctrl+Su/Giù nelle Properties.
+- Tab e Shift+Tab conservano la navigazione fra controlli; l'editor numerico conserva la gestione nativa. Nessuna modifica alle preferenze o al motore audio.
+
 ## Cronologia precedente: 0.99.30
 
 # LSampler-24 — Versione 0.99.30

@@ -21,3 +21,11 @@ assert 'onEditShortcuts' in f and 'shortcutEditor.onSave' in c
 assert 'publishMidi' in p and 'drainMidiShortcuts' in c and 'dispatchOriginalKey' in read('Source/SliceEditor.cpp')
 assert 'choosePosition(code==juce::KeyPress::homeKey ? 0 : visibleCount-1)' in f
 print('PASS: 75 General and 44 Slice assignments; per-page theme, FX navigation, MIDI and editor integration')
+
+# TEST193: all page handlers use the exact chord (Command aliases Ctrl on Windows).
+assert 'chord == Chord{K::tabKey, ctrl} || chord == Chord{K::tabKey, ctrl | shift}' in p
+assert c.count('lsampler::shortcuts::isPageNavigationKey(key)') == 4
+assert 'lsampler::shortcuts::isPageNavigationKey(k)' in f
+assert 'command & ~ctrl' in p
+assert 'mods.isCtrlDown() && !mods.isAltDown() && !mods.isShiftDown() && !lsampler::shortcuts::hasIndependentCommand(mods)' in f
+print('PASS TEST193: exact page chords and independent Command modifier')

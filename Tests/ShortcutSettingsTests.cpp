@@ -27,6 +27,25 @@ int main() {
     check(s.get("page0")==disabledChord && s.get("fxPage3")==disabledChord && s.get("editShortcuts")==disabledChord);
     check(s.get("nextPage")==Chord{K::tabKey,ctrl});
     check(s.get("previousPage")==Chord{K::tabKey,ctrl|shift});
+    // TEST193: On Windows/Linux Command aliases Ctrl; the page predicate
+    // must accept exact Ctrl+Tab regardless of that alias.
+    check(isPageNavigationKey(toKey({K::tabKey,ctrl})));
+    check(isPageNavigationKey(toKey({K::tabKey,ctrl|shift})));
+    check(!isPageNavigationKey(toKey({K::tabKey,0})));
+    check(!isPageNavigationKey(toKey({K::tabKey,shift})));
+    check(!isPageNavigationKey(toKey({K::tabKey,ctrl|alt})));
+    check(!hasIndependentCommand(juce::ModifierKeys(ctrl)));
+    if constexpr (command != ctrl) {
+        check(hasIndependentCommand(juce::ModifierKeys(command)));
+        check(!isPageNavigationKey(toKey({K::tabKey,ctrl|command})));
+    }
+    Settings navigation;
+    check(navigation.translate(toKey({K::tabKey,ctrl}),out) && isPageNavigationKey(out));
+    check(navigation.change(indexOf("nextPage"),{K::F6Key,0}).isEmpty());
+    check(navigation.translate(toKey({K::F6Key,0}),out) && isPageNavigationKey(out));
+    check(!navigation.translate(toKey({K::tabKey,ctrl}),out));
+    check(navigation.change(indexOf("previousPage"),disabledChord).isEmpty());
+    check(!navigation.translate(toKey({K::tabKey,ctrl|shift}),out));
     check(s.change(indexOf("copy"),{'C',ctrl}).isEmpty());
     check(s.assigned({'C',ctrl},true)==indexOf("sliceCopy"));
     check(s.change(indexOf("page0"),{'O',ctrl}).isEmpty());

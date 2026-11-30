@@ -2310,7 +2310,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
 
         if (code == juce::KeyPress::escapeKey) { closeProperties(); return true; }
 
-        if (mods.isCtrlDown() && !mods.isAltDown() && !mods.isShiftDown() && !mods.isCommandDown()
+        if (mods.isCtrlDown() && !mods.isAltDown() && !mods.isShiftDown() && !lsampler::shortcuts::hasIndependentCommand(mods)
             && (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey))
         {
             const int direction = code == juce::KeyPress::upKey ? -1 : 1;
@@ -3058,8 +3058,8 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
         return true; // Sample Set is modal: never leak shortcuts to REAPER.
     }
 
-    if(globalOpen && !sourceIsValueEditor && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code==juce::KeyPress::tabKey) return true;
-    if(bankMacroOpen && !sourceIsValueEditor && source!=&parameterSelector && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code==juce::KeyPress::tabKey) {
+    if(globalOpen && !sourceIsValueEditor && lsampler::shortcuts::isPageNavigationKey(key)) return true;
+    if(bankMacroOpen && !sourceIsValueEditor && source!=&parameterSelector && lsampler::shortcuts::isPageNavigationKey(key)) {
         moveBankMacroPage(mods.isShiftDown() ? -1 : 1, true); focusParameterGrid(); return true;
     }
     if (source == &editShortcutsButton)
@@ -3213,7 +3213,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
                 if (mods.isShiftDown()) focusParameterActionButton(editShortcutsButton); else focusValue();
                 return true;
             }
-            if (mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code == juce::KeyPress::tabKey)
+            if (lsampler::shortcuts::isPageNavigationKey(key))
             {
                 moveBankMacroPage(mods.isShiftDown() ? -1 : 1, true);
                 return true;
@@ -3383,7 +3383,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
         }
     };
 
-    if (mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && ch == 's')
+    if (mods.isCtrlDown() && !mods.isAltDown() && !lsampler::shortcuts::hasIndependentCommand(mods) && ch == 's')
     {
         actionOpenedByShortcut = true;
         if (mods.isShiftDown())
@@ -3423,7 +3423,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
     // Ctrl+Tab / Ctrl+Shift+Tab opens next/previous page at its first control.
     // Plain Left/Right preserves the current row in the destination page.
     // Ctrl+Left/Right is reserved for Sample Play Start scrubbing.
-    if (parameterPage && !globalOpen && !bankMacroOpen && !sourceIsValueEditor && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code == juce::KeyPress::tabKey)
+    if (parameterPage && !globalOpen && !bankMacroOpen && !sourceIsValueEditor && lsampler::shortcuts::isPageNavigationKey(key))
     {
         moveParameterPage(mods.isShiftDown() ? -1 : 1, true);
         if(source!=&parameterSelector) focusParameterGrid();

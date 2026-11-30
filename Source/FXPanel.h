@@ -411,7 +411,7 @@ private:
             return onPreviewSpace ? onPreviewSpace() : false;
         if(alt && shortcut=='l') {grid.grabKeyboardFocus();return true;}
         if(alt && shortcut=='v') {value.grabKeyboardFocus();return true;}
-        if(!valueFocused && mods.isCtrlDown() && !mods.isAltDown() && !mods.isShiftDown() && !mods.isCommandDown() && (code==juce::KeyPress::homeKey || code==juce::KeyPress::endKey)) {
+        if(!valueFocused && mods.isCtrlDown() && !mods.isAltDown() && !mods.isShiftDown() && !lsampler::shortcuts::hasIndependentCommand(mods) && (code==juce::KeyPress::homeKey || code==juce::KeyPress::endKey)) {
             choosePosition(code==juce::KeyPress::homeKey ? 0 : visibleCount-1); return true;
         }
         if(code==juce::KeyPress::escapeKey) {
@@ -419,7 +419,7 @@ private:
             else if(onClose)onClose();
             return true;
         }
-        if(code==juce::KeyPress::tabKey && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown()) {
+        if(lsampler::shortcuts::isPageNavigationKey(k)) {
             const int pos=displayPosition(cursor), first=groupBegin(pos), last=groupEnd(pos);
             if(mods.isShiftDown()) { if(first>0) choosePosition(groupBegin(first-1)); }
             else if(last+1<visibleCount) choosePosition(last+1);
