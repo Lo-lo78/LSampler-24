@@ -14,8 +14,8 @@ namespace
 {
 constexpr std::array<int, 5> stepWidths { 1, 5, 10, 15, 20 };
 constexpr int valuePageStep = 40;
-constexpr auto lsamplerVersion = "0.99.31";
-constexpr auto lsamplerReleaseDate = "29 November 2026";
+constexpr auto lsamplerVersion = "0.99.32";
+constexpr auto lsamplerReleaseDate = "30 November 2026";
 constexpr auto lsamplerProjectUrl = "https://github.com/Lo-lo78/LSampler-24";
 constexpr auto lsamplerContactEmail = "vmanolo301@gmail.com";
 
@@ -325,8 +325,8 @@ LSampler24AudioProcessorEditor::LSampler24AudioProcessorEditor(LSampler24AudioPr
 
     const auto aboutText = juce::String("LSampler-24\nVersion: ") + lsamplerVersion
         + "\nRelease date: " + lsamplerReleaseDate
-        + "\nNew in 0.99.31: persistent Standard / Keyboard themes (Ctrl+Alt+K), refined in TEST192 for each Slot, Bank Macro and FX category; separate Global theme."
-        + "\nTEST192: Ctrl+Tab / Ctrl+Shift+Tab changes page. Edit Shortcuts follows FX; General and Slice lists, independent Keyboard/MIDI assignments and optional direct page shortcuts. Ctrl+Home/End in FX."
+        + "\nNew in 0.99.32: persistent Standard / Keyboard themes (Ctrl+Alt+K), for each Slot, Bank Macro and FX category; separate Global theme."
+        + "\nCtrl+Tab / Ctrl+Shift+Tab changes page. Edit Shortcuts follows FX; General and Slice lists, independent Keyboard/MIDI assignments and optional direct page shortcuts. Ctrl+Home/End in FX. General: 75 commands; Slice: 44. Corrected Windows/Linux Ctrl modifier handling for page navigation and save shortcuts."
         + "\nThe shortcuts in About and Help are defaults. Local settings are independent of presets."
         + "\nNew in 0.99.30: HP Key Follow, physical BP Cutoff and LFO 1/2 BP Depth for each Slot."
         + "\nHP Key Follow: -1 to +1, default 0; independent of LP Key Follow."
