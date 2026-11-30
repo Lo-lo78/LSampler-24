@@ -13,6 +13,7 @@ public:
     SliceEditor(LSampler24AudioProcessor&,int slot,bool sequencePage);
     ~SliceEditor() override;
     std::function<void()> onClose;
+    std::function<bool(const juce::KeyPress&,juce::KeyPress&)> onTranslateShortcut;
     std::function<void()> onRequestFX;
     std::function<void(juce::Component*)> onDisableAllAutomations;
     std::function<bool(juce::AudioProcessorParameter*, juce::Component*)> onToggleHostAutomationEnvelope;
@@ -20,6 +21,8 @@ public:
     void refreshAutomationIndicator();
     juce::String automationAnnouncement() const { return currentLine(); }
     bool keyPressed(const juce::KeyPress&) override;
+    bool dispatchOriginalKey(const juce::KeyPress&);
+    bool isNumericEditing() const { return numeric; }
     bool keyStateChanged(bool) override {return true;}
     void paint(juce::Graphics&) override;
     void resized() override;

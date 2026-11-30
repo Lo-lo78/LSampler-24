@@ -308,6 +308,7 @@ public:
 
     void paint(juce::Graphics&) override;
     void resized() override;
+    void visibilityChanged() override;
     bool keyPressed(const juce::KeyPress& key) override;
     bool keyStateChanged(bool) override { return sliceEditor != nullptr; }
     bool keyPressed(const juce::KeyPress& key, juce::Component* originatingComponent) override;
@@ -546,12 +547,24 @@ private:
 
     bool handleOriginalKey(const juce::KeyPress&, juce::Component*);
     void openShortcutEditor();
+    unsigned midiShortcutScope() const;
+    void syncMidiShortcutMode(bool force=false);
+    void drainMidiShortcuts();
+    struct MidiShortcutTimer : juce::Timer {
+        LSampler24AudioProcessorEditor& owner;
+        explicit MidiShortcutTimer(LSampler24AudioProcessorEditor& o):owner(o){}
+        void timerCallback() override { owner.drainMidiShortcuts(); }
+    } midiShortcutTimer {*this};
     void closeShortcutEditor();
     void updateShortcutHints();
     void loadKeyboardThemes();
     void saveKeyboardThemes();
-    int themeIndex() const { return bankMacroOpen ? 1 : globalOpen ? 2 : 0; }
-    void syncKeyboardTheme() { parameterSelector.keyboardTheme = keyboardThemes[size_t(themeIndex())]; }
+    juce::String themeKey() const;
+    bool currentKeyboardTheme() const;
+    void syncKeyboardTheme() { parameterSelector.keyboardTheme = currentKeyboardTheme(); }
+    void announcePageTheme();
+    void jumpToCategory(const char* category);
+    juce::StringArray keyboardPageThemes;
     std::array<bool,4> keyboardThemes {};
     lsampler::shortcuts::Settings shortcutSettings;
     lsampler::shortcuts::EditorPanel shortcutEditor;

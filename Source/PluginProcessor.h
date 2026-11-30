@@ -1,5 +1,6 @@
 #pragma once
 #include "HostParameter.h"
+#include "ShortcutPreferences.h"
 #include "FXEngine.h"
 #include "BankMacroParameters.h"
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -17,6 +18,7 @@ class LSamplerReaperHostExtension;
 class LSampler24AudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
+    lsampler::shortcuts::MidiRouter midiCommandRouter;
     static constexpr int slotCount = 24;
     static constexpr int sampleSetSize = lsampler::SlotAudioState::sampleSetSize;
     enum VariationMode { variationOff = 0, variationRoundRobin = 1, variationRandom = 2, variationRandomNoRepeat = 3, variationShuffleNoRepeat = 4, variationLayer = 5 };
@@ -306,6 +308,8 @@ public:
     static juce::File defaultLibraryRoot();
 
 private:
+    juce::MidiBuffer midiCommandScratch;
+    void filterMidiCommands(juce::MidiBuffer&);
     juce::String touchAutomationParameter(lsampler::HostParameter*);
     void notifyHostControl(lsampler::HostParameter*);
     void handleAsyncUpdate() override;

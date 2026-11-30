@@ -256,13 +256,29 @@ LSampler24AudioProcessorEditor::LSampler24AudioProcessorEditor(LSampler24AudioPr
     shortcutEditor.setVisible(false);
     shortcutEditor.onSave = [this](const lsampler::shortcuts::Settings& next) {
         if (!next.save()) return false;
-        shortcutSettings = next; updateShortcutHints(); return true;
+        shortcutSettings = next; shortcutSettings.publishMidi(processor.midiCommandRouter); updateShortcutHints(); syncMidiShortcutMode(true); return true;
     };
     shortcutEditor.onClose = [this] { closeShortcutEditor(); };
+    shortcutEditor.onCaptureChanged=[this]{syncMidiShortcutMode(true);};
     shortcutSettings = lsampler::shortcuts::Settings::load();
+    shortcutSettings.publishMidi(processor.midiCommandRouter);
     loadKeyboardThemes();
-    fxPanel.onTranslateShortcut = [this](const juce::KeyPress& in, juce::KeyPress& out) { return shortcutSettings.translate(in,out); };
-    fxPanel.onThemeChanged = [this](bool enabled) { keyboardThemes[3] = enabled; saveKeyboardThemes(); };
+    fxPanel.onTranslateShortcut = [this](const juce::KeyPress& in, juce::KeyPress& out) {
+        const int row=shortcutSettings.assigned(lsampler::shortcuts::fromKey(in));
+        if(row>=0) {
+            const auto id=juce::String(lsampler::shortcuts::definitions[size_t(row)].id);
+            if(id=="editShortcuts") { openShortcutEditor(); return false; }
+            if(id.startsWith("fxPage")) { fxPanel.selectCategory(lsampler::shortcuts::fxPageNames[id.substring(6).getIntValue()]); return false; }
+            if(id.startsWith("page")) { closeFX(); jumpToCategory(lsampler::shortcuts::pageNames[id.substring(4).getIntValue()]); return false; }
+        }
+        return shortcutSettings.translate(in,out);
+    };
+    fxPanel.onThemeForGroup=[this](const char* category){return keyboardPageThemes.contains(juce::String("fx:")+category);};
+    fxPanel.onThemeChanged = [this](const char* category,bool enabled) {
+        const auto key=juce::String("fx:")+category;
+        if(enabled) keyboardPageThemes.addIfNotAlreadyThere(key); else keyboardPageThemes.removeString(key);
+        saveKeyboardThemes();
+    };
     fxPanel.onEditShortcuts = [this] { openShortcutEditor(); };
     fxButton.setButtonText("FX");
     fxButton.setDescription("Alt+F");
@@ -309,8 +325,8 @@ LSampler24AudioProcessorEditor::LSampler24AudioProcessorEditor(LSampler24AudioPr
 
     const auto aboutText = juce::String("LSampler-24\nVersion: ") + lsamplerVersion
         + "\nRelease date: " + lsamplerReleaseDate
-        + "\nNew in 0.99.31: persistent Standard / Keyboard themes (Ctrl+Alt+K) for Slot, Bank Macro, Global and Master FX grids."
-        + "\nEdit Shortcuts: accessible command list, change, disable, search, conflict detection and reset. Reach via Tab, no dedicated shortcut."
+        + "\nNew in 0.99.31: persistent Standard / Keyboard themes (Ctrl+Alt+K), refined in TEST192 for each Slot, Bank Macro and FX category; separate Global theme."
+        + "\nTEST192: Ctrl+Tab / Ctrl+Shift+Tab changes page. Edit Shortcuts follows FX; General and Slice lists, independent Keyboard/MIDI assignments and optional direct page shortcuts. Ctrl+Home/End in FX."
         + "\nThe shortcuts in About and Help are defaults. Local settings are independent of presets."
         + "\nNew in 0.99.30: HP Key Follow, physical BP Cutoff and LFO 1/2 BP Depth for each Slot."
         + "\nHP Key Follow: -1 to +1, default 0; independent of LP Key Follow."
@@ -415,6 +431,7 @@ LSampler24AudioProcessorEditor::LSampler24AudioProcessorEditor(LSampler24AudioPr
                 bankMacroCursor = juce::jlimit(0, int(bankMacroEntries.size()) - 1, index);
             selectedParameter = bankMacroOpen ? bankMacroEntries[size_t(bankMacroCursor)]
                               : globalOpen ? normalGridSize + index : index;
+            syncKeyboardTheme();
             syncSelectedAutomationIndicator();
             configureValueForSelectedParameter();
             refreshMidiKeyLearnContext();
@@ -518,6 +535,7 @@ LSampler24AudioProcessorEditor::LSampler24AudioProcessorEditor(LSampler24AudioPr
     refreshSlotCells();
     leaveSlotParameters();
     startTimerHz(10);
+    syncMidiShortcutMode(true);
 }
 
 void LSampler24AudioProcessorEditor::toggleSlotPreview(juce::Component& announcementTarget)
@@ -552,7 +570,6 @@ void LSampler24AudioProcessorEditor::openFX()
     fxReturnFocus=juce::Component::getCurrentlyFocusedComponent();
     fxOpen=true;
     fxPanel.setBounds(getLocalBounds());
-    fxPanel.keyboardTheme = keyboardThemes[3];
     fxPanel.enter();
 }
 
@@ -569,6 +586,8 @@ void LSampler24AudioProcessorEditor::closeFX()
 
 LSampler24AudioProcessorEditor::~LSampler24AudioProcessorEditor()
 {
+    midiShortcutTimer.stopTimer();
+    processor.midiCommandRouter.setMode(0,true);
     processor.setMidiKeyLearnContext(-1, -1);
     processor.consumeMidiKeyLearnEvent();
     processor.requestPreviewStop();
@@ -596,7 +615,7 @@ void LSampler24AudioProcessorEditor::paint(juce::Graphics& g)
 void LSampler24AudioProcessorEditor::resized()
 {
     shortcutEditor.setBounds(getLocalBounds());
-    editShortcutsButton.setBounds(930, 575, 172, 32);
+    editShortcutsButton.setBounds(982, 614, 120, 32);
     editShortcutsButton.setVisible(!aboutOpen && !propertiesOpen && !importBrowserActive && !slotLibraryActive && !sampleSetActive && !sliceEditor && !fxOpen);
     // The tools belong to the Slot parameter grid, not the slot page,
     // global-output editor, browser, or modal Properties page.
@@ -637,9 +656,9 @@ void LSampler24AudioProcessorEditor::resized()
     parameterSelector.setBounds(398,504,getWidth()-428,30);
     parameterValue.setBounds(398,540,getWidth()-428,30);
     // Below the numeric edit field, above the Slice/Master panels.
-    sliceEditorButton.setBounds(618, 614, 148, 32);
-    sampleSetButton.setBounds(774, 614, 148, 32);
-    fxButton.setBounds(930, 614, 172, 32);
+    sliceEditorButton.setBounds(618, 614, 112, 32);
+    sampleSetButton.setBounds(738, 614, 112, 32);
+    fxButton.setBounds(858, 614, 116, 32);
     fxPanel.setBounds(getLocalBounds());
     const std::array<juce::TextButton*,6> buttons { &loadSample,&loadSlot,&saveSlot,&loadBank,&saveBank,&help };
     for(int i=0;i<6;++i)buttons[size_t(i)]->setBounds(16+(i%3)*118,574+(i/3)*36,114,32);
@@ -1396,7 +1415,7 @@ void LSampler24AudioProcessorEditor::openBankMacro()
     parameterSelector.setEntryAccessibility();
     parameterSelector.grabKeyboardFocus();
     lsampler::announceToActiveScreenReader(parameterSelector,
-        juce::String("Bank Macro Grid. ") + (keyboardThemes[1] ? "Keyboard. " : "") + juce::String(count) + " loaded slots. Relative. " +
+        juce::String("Bank Macro Grid. ") + (currentKeyboardTheme() ? "Keyboard. " : "") + juce::String(count) + " loaded slots. Relative. " +
         parameterCellText(selectedParameter));
 }
 
@@ -1439,13 +1458,16 @@ void LSampler24AudioProcessorEditor::selectBankMacroEntry(int position, bool ann
 {
     if (!bankMacroOpen || !juce::isPositiveAndBelow(position, int(bankMacroEntries.size()))) return;
     if (position == bankMacroCursor) return;
+    const auto oldThemeKey=themeKey();
     bankMacroCursor = position;
     selectedParameter = bankMacroEntries[size_t(bankMacroCursor)];
+    syncKeyboardTheme();
     parameterSelector.setSelectedItemIndex(position,
         announce ? juce::sendNotificationSync : juce::dontSendNotification);
     syncSelectedAutomationIndicator();
     configureValueForSelectedParameter();
     refreshVisuals();
+    if(announce && oldThemeKey!=themeKey()) announcePageTheme();
 }
 
 void LSampler24AudioProcessorEditor::moveBankMacroPage(int direction, bool firstParameter)
@@ -1616,7 +1638,9 @@ void LSampler24AudioProcessorEditor::selectParameter(int index, bool announce)
         : normalGridSize + slotBankSendCount - 1;
     index = juce::jlimit(minimumIndex, maximumIndex, index);
     if(index==selectedParameter)return;
+    const auto oldThemeKey=themeKey();
     selectedParameter = index;
+    syncKeyboardTheme();
     if (!globalOpen && !bankMacroOpen)
         processor.setSlotGridPosition(processor.getCurrentSlot(), selectedParameter);
     parameterSelector.setSelectedItemIndex(globalOpen ? selectedParameter - normalGridSize : selectedParameter,
@@ -1624,6 +1648,7 @@ void LSampler24AudioProcessorEditor::selectParameter(int index, bool announce)
     syncSelectedAutomationIndicator();
     configureValueForSelectedParameter();
     refreshMidiKeyLearnContext();
+    if(announce && oldThemeKey!=themeKey()) announcePageTheme();
 }
 
 void LSampler24AudioProcessorEditor::focusValue()
@@ -2146,7 +2171,16 @@ bool LSampler24AudioProcessorEditor::handleKeyPress(const juce::KeyPress& key, j
 {
     if (shortcutEditor.isVisible()) return true;
     if (fileUiBusy || processor.isFileTaskRunning()) return key.getKeyCode() != juce::KeyPress::escapeKey;
+    const bool textFocus = dynamic_cast<juce::TextEditor*>(source)!=nullptr;
+    const int assigned=shortcutSettings.assigned(lsampler::shortcuts::fromKey(key));
+    if(!textFocus && assigned>=0 && !sliceEditor && !aboutOpen && !propertiesOpen && !importBrowserActive && !slotLibraryActive && !sampleSetActive) {
+        const auto id=juce::String(lsampler::shortcuts::definitions[size_t(assigned)].id);
+        if(id=="editShortcuts") { openShortcutEditor(); return true; }
+        if(id.startsWith("fxPage")) { if(!fxOpen) openFX(); fxPanel.selectCategory(lsampler::shortcuts::fxPageNames[id.substring(6).getIntValue()]); return true; }
+        if(id.startsWith("page")) { if(fxOpen) closeFX(); jumpToCategory(lsampler::shortcuts::pageNames[id.substring(4).getIntValue()]); return true; }
+    }
     if (fxOpen) return fxPanel.keyPressed(key);
+    if(sliceEditor) return sliceEditor->keyPressed(key);
     const bool modal = aboutOpen || propertiesOpen || importBrowserActive || slotLibraryActive || sampleSetActive || sliceEditor != nullptr;
     juce::KeyPress translated = key;
     const bool numeric = dynamic_cast<juce::TextEditor*>(source) != nullptr;
@@ -3024,13 +3058,16 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
         return true; // Sample Set is modal: never leak shortcuts to REAPER.
     }
 
+    if(globalOpen && !sourceIsValueEditor && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code==juce::KeyPress::tabKey) return true;
+    if(bankMacroOpen && !sourceIsValueEditor && source!=&parameterSelector && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code==juce::KeyPress::tabKey) {
+        moveBankMacroPage(mods.isShiftDown() ? -1 : 1, true); focusParameterGrid(); return true;
+    }
     if (source == &editShortcutsButton)
     {
         if (mods.getRawFlags() == 0 && (code == juce::KeyPress::returnKey || code == juce::KeyPress::spaceKey)) { openShortcutEditor(); return true; }
-        if (code == juce::KeyPress::tabKey && parameterPage)
+        if (code == juce::KeyPress::tabKey && parameterPage && !mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown())
         {
-            if (mods.isShiftDown()) openValueEditor();
-            else if (!globalOpen && !bankMacroOpen) focusParameterActionButton(sliceEditorButton);
+            if (mods.isShiftDown()) { if(!globalOpen && !bankMacroOpen) focusParameterActionButton(fxButton); else openValueEditor(); }
             else focusParameterGrid();
             return true;
         }
@@ -3039,20 +3076,34 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
     }
     if (parameterPage && !sourceIsValueEditor && lsampler::shortcuts::fromKey(key) == lsampler::shortcuts::Chord{'K', lsampler::shortcuts::ctrl | lsampler::shortcuts::alt})
     {
-        auto& enabled = keyboardThemes[size_t(themeIndex())];
-        enabled = !enabled; syncKeyboardTheme(); saveKeyboardThemes();
+        const bool enabled = !currentKeyboardTheme();
+        if (globalOpen) keyboardThemes[2]=enabled;
+        else if(enabled) keyboardPageThemes.addIfNotAlreadyThere(themeKey());
+        else keyboardPageThemes.removeString(themeKey());
+        syncKeyboardTheme(); saveKeyboardThemes();
         mainParameterSearch.reset(); bankMacroParameterSearch.reset();
         lsampler::announceToActiveScreenReader(parameterSelector, enabled ? "Keyboard" : "Standard");
         return true;
     }
-    if (parameterPage && source == &parameterSelector && keyboardThemes[size_t(themeIndex())])
+    if (parameterPage && source == &parameterSelector && currentKeyboardTheme())
     {
-        const int first = globalOpen ? int(lsampler::grid.size()) - lsampler::globalParameterCount : 0;
-        const int count = bankMacroOpen ? int(bankMacroEntries.size()) : globalOpen ? lsampler::globalParameterCount : int(lsampler::grid.size()) - lsampler::globalParameterCount + slotBankSendCount;
-        const int current = bankMacroOpen ? bankMacroCursor : selectedParameter - first;
+        int first = bankMacroOpen ? bankMacroCursor : categoryBegin(selectedParameter), last = bankMacroOpen ? bankMacroCursor : categoryEnd(selectedParameter);
+        if (bankMacroOpen) {
+            first=last=bankMacroCursor;
+            const auto* category=selectedEntry().category;
+            while(first>0 && std::strcmp(bankEntry(bankMacroEntries[size_t(first-1)]).category,category)==0) --first;
+            while(last+1<int(bankMacroEntries.size()) && std::strcmp(bankEntry(bankMacroEntries[size_t(last+1)]).category,category)==0) ++last;
+        }
+        const int count=last-first+1;
+        const int current=(bankMacroOpen ? bankMacroCursor : selectedParameter)-first;
         const auto chord = lsampler::shortcuts::fromKey(key);
         using namespace lsampler::parameterKeyboard;
-        auto choose = [&](int target) { if (target >= 0) { if (bankMacroOpen) selectBankMacroEntry(target,true); else selectParameter(first + target,true); } };
+        auto choose = [&](int target) { if (target >= 0) {
+            const int absolute=first+target;
+            if (absolute == (bankMacroOpen ? bankMacroCursor : selectedParameter)) {
+                lsampler::announceToActiveScreenReader(status,parameterCellText(selectedParameter));
+            } else if (bankMacroOpen) selectBankMacroEntry(absolute,true); else selectParameter(absolute,true);
+        } };
         if (chord.mods == lsampler::shortcuts::alt && (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey))
         { choose(blockTarget(current, code == juce::KeyPress::upKey ? -1 : 1, count)); return true; }
         if (chord.mods == 0)
@@ -3162,10 +3213,9 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
                 if (mods.isShiftDown()) focusParameterActionButton(editShortcutsButton); else focusValue();
                 return true;
             }
-            if (mods.isAltDown() && mods.isShiftDown() && !mods.isCtrlDown()
-                && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey))
+            if (mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code == juce::KeyPress::tabKey)
             {
-                moveBankMacroPage(code == juce::KeyPress::rightKey ? 1 : -1, true);
+                moveBankMacroPage(mods.isShiftDown() ? -1 : 1, true);
                 return true;
             }
             if (!mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown())
@@ -3370,14 +3420,13 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
         return true;
     }
 
-    // Alt+Shift+Left/Right opens the NEXT/PREVIOUS page at its FIRST control.
+    // Ctrl+Tab / Ctrl+Shift+Tab opens next/previous page at its first control.
     // Plain Left/Right preserves the current row in the destination page.
     // Ctrl+Left/Right is reserved for Sample Play Start scrubbing.
-    if (parameterPage && !globalOpen && !bankMacroOpen && !sourceIsValueEditor && mods.isAltDown() && mods.isShiftDown()
-        && !mods.isCtrlDown() && !mods.isCommandDown()
-        && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey))
+    if (parameterPage && !globalOpen && !bankMacroOpen && !sourceIsValueEditor && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown() && code == juce::KeyPress::tabKey)
     {
-        moveParameterPage(code == juce::KeyPress::leftKey ? -1 : 1, true);
+        moveParameterPage(mods.isShiftDown() ? -1 : 1, true);
+        if(source!=&parameterSelector) focusParameterGrid();
         return true;
     }
 
@@ -3597,7 +3646,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
             if(mods.isShiftDown())closeEditorThen([this] { focusValue(); }, false);
             else closeEditorThen([this]
             {
-                focusParameterActionButton(editShortcutsButton);
+                focusParameterActionButton(!globalOpen && !bankMacroOpen ? sliceEditorButton : editShortcutsButton);
             }, false);
             return true;
         }
@@ -3615,15 +3664,14 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
     if (sourceIsValueEditor) return false;
     if (parameterPage)
     {
-        // Main parameter page: Grid -> Value -> Edit -> Slice -> Sample Set
-        // -> Grid. Reverse navigation is symmetrical with Shift+Tab.
+        // Grid -> Value -> Edit -> Slice -> Sample Set -> FX -> Edit Shortcuts -> Grid.
         if (!globalOpen && (source == &sliceEditorButton || source == &sampleSetButton || source == &fxButton))
         {
             if (code == juce::KeyPress::tabKey)
             {
                 if (source == &sliceEditorButton)
                 {
-                    if (mods.isShiftDown()) focusParameterActionButton(editShortcutsButton);
+                    if (mods.isShiftDown()) openValueEditor();
                     else focusParameterActionButton(sampleSetButton);
                 }
                 else if (source == &sampleSetButton)
@@ -3634,7 +3682,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
                 else
                 {
                     if (mods.isShiftDown()) focusParameterActionButton(sampleSetButton);
-                    else focusParameterGrid();
+                    else focusParameterActionButton(editShortcutsButton);
                 }
                 return true;
             }
@@ -3744,8 +3792,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
             {
                 if(mods.isShiftDown())
                 {
-                    if (!globalOpen && !bankMacroOpen) focusParameterActionButton(fxButton);
-                    else focusParameterActionButton(editShortcutsButton);
+                    focusParameterActionButton(editShortcutsButton);
                 }
                 else focusValue();
                 return true;
@@ -3832,7 +3879,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
         {
             std::array<juce::Component*, 12> buttons {
                 &loadSample, &loadSlot, &saveSlot, &loadBank, &saveBank,
-                &sliceEditorButton, &sampleSetButton, &fxButton, &help, &aboutButton, &advancedButton, &editShortcutsButton
+                &sliceEditorButton, &sampleSetButton, &fxButton, &editShortcutsButton, &help, &aboutButton, &advancedButton
             };
             const bool backwards = mods.isShiftDown();
             int index = -1;
@@ -3870,7 +3917,7 @@ bool LSampler24AudioProcessorEditor::handleOriginalKey(const juce::KeyPress& key
     if (!sourceIsSlot) return false;
 
     if (code == juce::KeyPress::tabKey && !mods.isAltDown() && !mods.isCtrlDown() && !mods.isCommandDown())
-    { focusParameterActionButton(mods.isShiftDown() ? editShortcutsButton : loadSample); return true; }
+    { focusParameterActionButton(mods.isShiftDown() ? advancedButton : loadSample); return true; }
 
     // Properties belongs to the current slot, not to arbitrary editor surfaces.
     if (mods.isAltDown() && !mods.isCtrlDown() && !mods.isShiftDown() && !mods.isCommandDown()
@@ -4156,7 +4203,7 @@ int LSampler24AudioProcessorEditor::activeMidiKeyLearnContext() const noexcept
 {
     // Only the actual Slot parameter grid/value can enter note-learning mode.
     // Ignore global params, Bank Macro, FX, modal editors, browser and lost focus.
-    if (!isShowing() || !hasKeyboardFocus(true) || !parameterPage || globalOpen
+    if (!isShowing() || !hasKeyboardFocus(true) || shortcutEditor.isVisible() || !parameterPage || globalOpen
         || bankMacroOpen || fxOpen || aboutOpen || propertiesOpen || sampleSetActive
         || importBrowserActive || slotLibraryActive || sliceEditor != nullptr
         || fileUiBusy || processor.isFileTaskRunning()
@@ -4201,6 +4248,7 @@ void LSampler24AudioProcessorEditor::timerCallback()
 {
     refreshMidiKeyLearnContext();
     applyCapturedMidiKey();
+    syncMidiShortcutMode();
     if (fxOpen) fxPanel.refreshIfAutomated();
 
     if (processor.isFileTaskRunning()) {
@@ -7634,6 +7682,7 @@ void LSampler24AudioProcessorEditor::openSliceEditor(bool sequencer)
     sliceReturnFocus=juce::Component::getCurrentlyFocusedComponent();
     processor.requestPreviewStop();processor.requestImportPreviewStop();processor.requestLibraryPreviewStop();
     sliceEditor=std::make_unique<SliceEditor>(processor,slot,sequencer);
+    sliceEditor->onTranslateShortcut=[this](const juce::KeyPress& in,juce::KeyPress& out){return shortcutSettings.translate(in,out,true);};
     sliceEditor->onHostAutomationEnvelopeState = [safeThis=juce::Component::SafePointer<LSampler24AudioProcessorEditor>(this)]
         (juce::AudioProcessorParameter* parameter) -> int
     {
@@ -7678,6 +7727,40 @@ void LSampler24AudioProcessorEditor::closeSliceEditor()
     sliceReturnFocus=nullptr;repaint();
 }
 
+juce::String LSampler24AudioProcessorEditor::themeKey() const
+{
+    return juce::String(bankMacroOpen ? "macro:" : globalOpen ? "global:" : "slot:") + selectedEntry().category;
+}
+bool LSampler24AudioProcessorEditor::currentKeyboardTheme() const
+{
+    return globalOpen ? keyboardThemes[2] : keyboardPageThemes.contains(themeKey());
+}
+void LSampler24AudioProcessorEditor::announcePageTheme()
+{
+    syncKeyboardTheme();
+    if(currentKeyboardTheme()) lsampler::announceToActiveScreenReader(status,
+        juce::String(selectedEntry().category)+", Keyboard, "+parameterCellText(selectedParameter));
+}
+void LSampler24AudioProcessorEditor::jumpToCategory(const char* category)
+{
+    if(juce::String(category)=="Output") { if(bankMacroOpen) closeBankMacro(false); if(!globalOpen) openGlobal(); return; }
+    if(juce::String(category)=="Bank FX Sends" && !bankMacroOpen) { if(globalOpen)closeGlobal(false); openBankMacro(); }
+    if(!parameterPage || globalOpen) {
+        if(globalOpen) closeGlobal(false);
+        if(!parameterPage) { if(!processor.slotHasSample(processor.getCurrentSlot())) { lsampler::announceToActiveScreenReader(status,"Empty slot"); return; } enterSlotParameters(); }
+        if(!parameterPage) return;
+    }
+    if(bankMacroOpen) {
+        for(int i=0;i<int(bankMacroEntries.size());++i)
+            if(juce::String(bankEntry(bankMacroEntries[size_t(i)]).category)==category) { selectBankMacroEntry(i,true); focusParameterGrid(); return; }
+        closeBankMacro(false);
+        if(!parameterPage) { if(!processor.slotHasSample(processor.getCurrentSlot())) { lsampler::announceToActiveScreenReader(status,"Empty slot"); return; } enterSlotParameters(); }
+    }
+    for(int i=0;i<slotBankSendFirst+slotBankSendCount;++i) {
+        const auto* name=isSlotBankSend(i) ? "Bank Sends" : lsampler::grid[size_t(i)].category;
+        if(juce::String(name)==category) { selectParameter(i,true); focusParameterGrid(); return; }
+    }
+}
 void LSampler24AudioProcessorEditor::loadKeyboardThemes()
 {
     auto xml = juce::XmlDocument::parse(importSettingsFile().getSiblingFile("keyboard-themes.xml"));
@@ -7685,6 +7768,14 @@ void LSampler24AudioProcessorEditor::loadKeyboardThemes()
     {
         const char* names[] = {"slot", "macro", "global", "fx"};
         for (size_t i=0;i<keyboardThemes.size();++i) keyboardThemes[i] = xml->getBoolAttribute(names[i],false);
+        if(xml->hasAttribute("pages")) keyboardPageThemes.addTokens(xml->getStringAttribute("pages"),"|","");
+        else {
+            for(const auto* name:lsampler::shortcuts::pageNames) {
+                if(keyboardThemes[0]) keyboardPageThemes.addIfNotAlreadyThere(juce::String("slot:")+name);
+                if(keyboardThemes[1]) keyboardPageThemes.addIfNotAlreadyThere(juce::String("macro:")+name);
+            }
+            if(keyboardThemes[3]) for(const auto* name:lsampler::shortcuts::fxPageNames) keyboardPageThemes.addIfNotAlreadyThere(juce::String("fx:")+name);
+        }
     }
     syncKeyboardTheme();
 }
@@ -7693,6 +7784,7 @@ void LSampler24AudioProcessorEditor::saveKeyboardThemes()
     juce::XmlElement xml("KEYBOARD_THEMES");
     const char* names[] = {"slot", "macro", "global", "fx"};
     for (size_t i=0;i<keyboardThemes.size();++i) xml.setAttribute(names[i],keyboardThemes[i]);
+    xml.setAttribute("pages",keyboardPageThemes.joinIntoString("|"));
     if (!importSettingsFile().getSiblingFile("keyboard-themes.xml").replaceWithText(xml.toString()))
         lsampler::announceToActiveScreenReader(status,"Could not save Keyboard theme");
 }
@@ -7700,17 +7792,18 @@ void LSampler24AudioProcessorEditor::updateShortcutHints()
 {
     for (const auto& entry : std::array<std::pair<juce::TextButton*,const char*>,12>{{
         {&loadSample,"import"},{&loadSlot,"loadSlot"},{&saveSlot,"saveSlot"},{&loadBank,"loadBank"},{&saveBank,"saveBank"},
-        {&help,"help"},{&aboutButton,"about"},{&advancedButton,"advanced"},{&fxButton,"fx"},{&sliceEditorButton,"slice"},{&sampleSetButton,"sampleSet"},{&editShortcutsButton,""}}})
+        {&help,"help"},{&aboutButton,"about"},{&advancedButton,"advanced"},{&fxButton,"fx"},{&sliceEditorButton,"slice"},{&sampleSetButton,"sampleSet"},{&editShortcutsButton,"editShortcuts"}}})
         entry.first->setDescription(shortcutSettings.hint(entry.second));
     parameterSelector.shortcutHint = shortcutSettings.hint("grid");
     parameterValue.shortcutHint = shortcutSettings.hint("valuePaste");
-    fxPanel.setShortcutHints(shortcutSettings.hint("grid"),shortcutSettings.hint("valuePaste"));
+    fxPanel.setShortcutHints(shortcutSettings.hint("grid"),shortcutSettings.hint("valuePaste"),shortcutSettings.hint("editShortcuts"));
     repaint();
 }
 void LSampler24AudioProcessorEditor::openShortcutEditor()
 {
     if (shortcutEditor.isVisible()) return;
     shortcutSettings = lsampler::shortcuts::Settings::load();
+    shortcutSettings.publishMidi(processor.midiCommandRouter);
     updateShortcutHints();
     shortcutReturnFocus = juce::Component::getCurrentlyFocusedComponent();
     shortcutDisabledControls.clear();
@@ -7723,6 +7816,8 @@ void LSampler24AudioProcessorEditor::openShortcutEditor()
     }
     shortcutEditor.setBounds(getLocalBounds());
     shortcutEditor.open(shortcutSettings);
+    processor.setMidiKeyLearnContext(-1,-1);
+    syncMidiShortcutMode(true);
 }
 void LSampler24AudioProcessorEditor::closeShortcutEditor()
 {
@@ -7735,4 +7830,51 @@ void LSampler24AudioProcessorEditor::closeShortcutEditor()
         if (auto* handler=shortcutReturnFocus->getAccessibilityHandler()) handler->grabFocus();
     }
     shortcutReturnFocus=nullptr;
+    syncMidiShortcutMode(true);
+}
+
+void LSampler24AudioProcessorEditor::visibilityChanged() { syncMidiShortcutMode(true); }
+unsigned LSampler24AudioProcessorEditor::midiShortcutScope() const
+{
+    if(!isShowing() || fileUiBusy || processor.isFileTaskRunning()) return 0;
+    if(shortcutEditor.isVisible()) return shortcutEditor.isMidiLearning() ? lsampler::midiCommands::learn : 0;
+    if(sliceEditor) return !sliceEditor->isNumericEditing() && juce::Component::getCurrentlyModalComponent()==sliceEditor.get() ? 2u : 0u;
+    if(juce::Component::getCurrentlyModalComponent()!=nullptr || aboutOpen || propertiesOpen || importBrowserActive || slotLibraryActive || sampleSetActive) return 0;
+    if(dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent())!=nullptr) return 0;
+    return 1;
+}
+void LSampler24AudioProcessorEditor::syncMidiShortcutMode(bool force)
+{
+    const auto scope=midiShortcutScope();
+    processor.midiCommandRouter.setMode(scope,force);
+    if(isShowing() && (shortcutSettings.hasMidiBindings() || scope==lsampler::midiCommands::learn)) {
+        if(!midiShortcutTimer.isTimerRunning()) midiShortcutTimer.startTimer(20);
+    } else midiShortcutTimer.stopTimer();
+}
+void LSampler24AudioProcessorEditor::drainMidiShortcuts()
+{
+    using namespace lsampler::shortcuts;
+    auto& router=processor.midiCommandRouter;
+    syncMidiShortcutMode();
+    lsampler::midiCommands::Action action;
+    for(int count=0;count<32 && router.pop(action);++count) {
+        if(action.token!=router.token()) continue;
+        if(action.row<0) shortcutEditor.acceptMidi(action.event);
+        else if(juce::isPositiveAndBelow(action.row,int(definitions.size()))) {
+            const auto scope=midiShortcutScope();
+            const auto& d=definitions[size_t(action.row)];
+            if(scope==2 && action.row>=generalCount && sliceEditor) sliceEditor->dispatchOriginalKey(toKey(d.original));
+            else if(scope==1 && action.row<generalCount) {
+                const juce::String id(d.id);
+                if(id=="editShortcuts") openShortcutEditor();
+                else if(id.startsWith("fxPage")) { if(!fxOpen) openFX(); fxPanel.selectCategory(fxPageNames[id.substring(6).getIntValue()]); }
+                else if(id.startsWith("page")) { if(fxOpen) closeFX(); jumpToCategory(pageNames[id.substring(4).getIntValue()]); }
+                else if(fxOpen) fxPanel.dispatchOriginalKey(toKey(d.original));
+                else if(auto* focus=juce::Component::getCurrentlyFocusedComponent(); focus && isParentOf(focus)) handleOriginalKey(toKey(d.original),focus);
+                else if(parameterPage) handleOriginalKey(toKey(d.original),&parameterSelector);
+                else handleOriginalKey(toKey(d.original),&slotCells[size_t(processor.getCurrentSlot())]);
+            }
+        }
+        syncMidiShortcutMode();
+    }
 }

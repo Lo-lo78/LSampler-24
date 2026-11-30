@@ -277,7 +277,13 @@ void SliceEditor::restore(bool forward) {
     processor.setSliceState(slot,from.back());from.pop_back();
     item=std::min(item,std::max(0,count()-1));selected.reset();anchor=-1;auditionEdit();speak(forward?"Redo. ":"Undo. ");
 }
-bool SliceEditor::keyPressed(const juce::KeyPress& k) {
+bool SliceEditor::keyPressed(const juce::KeyPress& input) {
+    juce::KeyPress k=input;
+    if(page!=Page::boundaries && lsampler::shortcuts::fromKey(input)==lsampler::shortcuts::Chord{'Z',0}) return dispatchOriginalKey(input);
+    if(onTranslateShortcut && !onTranslateShortcut(input,k)) return true;
+    return dispatchOriginalKey(k);
+}
+bool SliceEditor::dispatchOriginalKey(const juce::KeyPress& k) {
     // Do not glue characters together across Value mode or arrow navigation.
     if (numeric || valueMode || parameterSearchCharacter(k) == 0)
         parameterSearch.reset();

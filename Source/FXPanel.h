@@ -107,7 +107,7 @@ public:
         grid.setSelectedItemIndex(0,juce::dontSendNotification);
         grid.onChange = [this] {
             const int item=grid.getSelectedItemIndex();
-            if(item>=0) { cursor=displayOrder[size_t(item)]; processor.setFXGridCursor(cursor); configureValue(); }
+            if(item>=0) { cursor=displayOrder[size_t(item)]; syncTheme(); processor.setFXGridCursor(cursor); configureValue(); }
         };
         grid.onKey=[this](const juce::KeyPress& k){return handle(k,false);};
         addAndMakeVisible(grid);
@@ -139,9 +139,10 @@ public:
     std::function<void()> onClose;
     std::function<void()> onEditShortcuts;
     std::function<bool(const juce::KeyPress&,juce::KeyPress&)> onTranslateShortcut;
-    std::function<void(bool)> onThemeChanged;
+    std::function<void(const char*,bool)> onThemeChanged;
+    std::function<bool(const char*)> onThemeForGroup;
     bool keyboardTheme = false;
-    void setShortcutHints(const juce::String& gridHint,const juce::String& valueHint) { grid.shortcutHint=gridHint; value.shortcutHint=valueHint; }
+    void setShortcutHints(const juce::String& gridHint,const juce::String& valueHint,const juce::String& editHint) { grid.shortcutHint=gridHint; value.shortcutHint=valueHint; editShortcuts.setDescription(editHint); }
 
     // Preview uses the editor's *same* Alt+P / Space logic as the Slots page.
     // FX has no separate audition engine or mode state.
@@ -156,7 +157,7 @@ public:
         for (const int i : displayOrder) refreshRow(i);
         grid.setSelectedItemIndex(displayPosition(cursor),juce::dontSendNotification);
         configureValue();
-        grid.keyboardTheme=keyboardTheme;
+        syncTheme();
         setVisible(true);
         toFront(true);
         grid.grabKeyboardFocus(); // focus event supplies ONE native grid entry
@@ -192,10 +193,16 @@ public:
             refreshRow(cursor);
         }
     }
+    void selectCategory(const char* category) {
+        for(int i=0;i<visibleCount;++i) if(std::strcmp(lsampler::fx::parameters[size_t(displayOrder[size_t(i)])].category,category)==0) {
+            choosePosition(i); grid.grabKeyboardFocus(); return;
+        }
+    }
+    bool dispatchOriginalKey(const juce::KeyPress& k) { return handle(k,value.hasKeyboardFocus(true),false); }
     bool keyPressed(const juce::KeyPress& k) override {
-        if (editShortcuts.hasKeyboardFocus(true) && k.getKeyCode()==juce::KeyPress::tabKey)
+        if (editShortcuts.hasKeyboardFocus(true) && k.getKeyCode()==juce::KeyPress::tabKey && !k.getModifiers().isCtrlDown() && !k.getModifiers().isAltDown() && !k.getModifiers().isCommandDown())
         { if (k.getModifiers().isShiftDown()) value.grabKeyboardFocus(); else grid.grabKeyboardFocus(); return true; }
-        if (editShortcuts.hasKeyboardFocus(true) && (k.getKeyCode()==juce::KeyPress::returnKey || k.getKeyCode()==juce::KeyPress::spaceKey))
+        if (editShortcuts.hasKeyboardFocus(true) && k.getModifiers().getRawFlags()==0 && (k.getKeyCode()==juce::KeyPress::returnKey || k.getKeyCode()==juce::KeyPress::spaceKey))
         { if(onEditShortcuts)onEditShortcuts(); return true; }
         return handle(k,value.hasKeyboardFocus(true));
     }
@@ -253,12 +260,17 @@ private:
         synchronising=false;
         repaint();
     }
+    const char* currentGroup() const { return lsampler::fx::parameters[size_t(cursor)].category; }
+    void syncTheme() { if(onThemeForGroup) keyboardTheme=onThemeForGroup(currentGroup()); grid.keyboardTheme=keyboardTheme; }
     void choose(int index) {
         index=juce::jlimit(0,lsampler::fx::count-1,index);
         if (index==cursor) return; // silent selection edge
+        const auto* oldGroup=currentGroup();
         cursor=index;
+        syncTheme();
         grid.setSelectedItemIndex(displayPosition(cursor),juce::sendNotificationSync);
         refreshRow(cursor);
+        if(std::strcmp(oldGroup,currentGroup())!=0 && keyboardTheme) announceGrid(juce::String(currentGroup())+", Keyboard, "+textFor(cursor));
         // ComboBox selection changes are announced natively. No duplicate
         // notification (and no stale accessibility description).
     }
@@ -316,25 +328,26 @@ private:
         } else announceGrid(textFor(cursor));
     }
     lsampler::IncrementalParameterSearch parameterSearch;
-    bool handle(const juce::KeyPress& input,bool valueFocused) {
+    bool handle(const juce::KeyPress& input,bool valueFocused,bool translate=true) {
         juce::KeyPress k=input;
-        if(onTranslateShortcut && !onTranslateShortcut(input,k)) return true;
+        if(translate && onTranslateShortcut && !onTranslateShortcut(input,k)) return true;
         const auto chord=lsampler::shortcuts::fromKey(k);
         if(chord==lsampler::shortcuts::Chord{'K',lsampler::shortcuts::ctrl | lsampler::shortcuts::alt}) {
             keyboardTheme=!keyboardTheme; grid.keyboardTheme=keyboardTheme;
-            if(onThemeChanged)onThemeChanged(keyboardTheme);
+            if(onThemeChanged)onThemeChanged(currentGroup(),keyboardTheme);
             parameterSearch.reset(); announceGrid(keyboardTheme?"Keyboard":"Standard"); return true;
         }
         if(keyboardTheme && !valueFocused && grid.hasKeyboardFocus(true)) {
             using namespace lsampler::parameterKeyboard;
             const int pos=displayPosition(cursor);
+            const int first=groupBegin(pos), count=groupEnd(pos)-first+1;
             if(chord.mods==lsampler::shortcuts::alt && (chord.code==juce::KeyPress::upKey || chord.code==juce::KeyPress::downKey)) {
-                const int target=blockTarget(pos,chord.code==juce::KeyPress::upKey?-1:1,visibleCount);
-                if(target>=0)choosePosition(target);return true;
+                const int target=blockTarget(pos-first,chord.code==juce::KeyPress::upKey?-1:1,count);
+                if(target>=0)choosePosition(first+target);return true;
             }
             if(chord.mods==0) {
                 const int offset=keyOffset(chord.code);
-                if(offset>=0){const int target=keyTarget(pos,offset,visibleCount);if(target>=0)choosePosition(target);return true;}
+                if(offset>=0){const int target=keyTarget(pos-first,offset,count);if(target>=0){if(first+target==pos)announceGrid(textFor(cursor));else choosePosition(first+target);}return true;}
                 if(chord.code==juce::KeyPress::upKey){changeValue(1,false,false);return true;}
                 if(chord.code==juce::KeyPress::downKey){changeValue(-1,false,false);return true;}
                 if(chord.code==juce::KeyPress::leftKey){changeStepWidth(-1);return true;}
@@ -398,12 +411,21 @@ private:
             return onPreviewSpace ? onPreviewSpace() : false;
         if(alt && shortcut=='l') {grid.grabKeyboardFocus();return true;}
         if(alt && shortcut=='v') {value.grabKeyboardFocus();return true;}
+        if(!valueFocused && mods.isCtrlDown() && !mods.isAltDown() && !mods.isShiftDown() && !mods.isCommandDown() && (code==juce::KeyPress::homeKey || code==juce::KeyPress::endKey)) {
+            choosePosition(code==juce::KeyPress::homeKey ? 0 : visibleCount-1); return true;
+        }
         if(code==juce::KeyPress::escapeKey) {
             if(valueFocused)grid.grabKeyboardFocus();
             else if(onClose)onClose();
             return true;
         }
-        if(code==juce::KeyPress::tabKey) {
+        if(code==juce::KeyPress::tabKey && mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown()) {
+            const int pos=displayPosition(cursor), first=groupBegin(pos), last=groupEnd(pos);
+            if(mods.isShiftDown()) { if(first>0) choosePosition(groupBegin(first-1)); }
+            else if(last+1<visibleCount) choosePosition(last+1);
+            grid.grabKeyboardFocus(); return true;
+        }
+        if(code==juce::KeyPress::tabKey && !mods.isCtrlDown() && !mods.isAltDown() && !mods.isCommandDown()) {
             if(valueFocused) { if(mods.isShiftDown()) grid.grabKeyboardFocus(); else editShortcuts.grabKeyboardFocus(); } else { if(mods.isShiftDown()) editShortcuts.grabKeyboardFocus(); else value.grabKeyboardFocus(); }
             return true;
         }
